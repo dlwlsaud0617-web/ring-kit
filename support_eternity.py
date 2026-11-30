@@ -6,9 +6,10 @@ support_eternity.py — 가드링/이터니티(알이 한 바퀴) 서포트 (회
   바닥판   : 직사각, 두께 0.3, 아치 맨 아래가 판에 0.15 박힘
   바깥 아치 : 반지와 같은 중심의 원호 Ø0.82 (곡선, 차수3), 반지 아래쪽 약 190°~350°
              (이 반지는 밴드가 넓고 발이 앞뒤 2줄 → 발 줄마다 아치 1개씩, 총 2개)
-  아치 기둥 : 아래 Ø1.2 → 위 Ø0.7 (사용자 지정), 아치 아래 ±47°, ±65° 위치 (판 → 아치)
+  ★ 긴 서포트는 항상 아래 굵고 위 가늘게: 위 지름 = 아래 - 0.2 (사용자 규칙)
+  아치 기둥 : 아래 Ø1.2 → 위 Ø1.0, 아치 아래 ±47°, ±65° 위치 (판 → 아치)
   아치 거리 : 아치 표면 ↔ 발 끝 최소 1.0mm (자르기 쉽게, 사용자 지정)
-  가운데   : 안쪽 트리 바로 아래 기둥 Ø1.2→0.7 + 끝 Ø0.3 접점 1.0mm (사용자 지정)
+  가운데 아래 기둥 : 사용 안 함 (CENTER_POSTS=False)
   접점     : 아치 → 아래쪽 발마다 Ø0.3, 끝 둥글게, 발에 0.2 박힘
   안쪽 트리 : 몸통 Ø0.96 (안쪽 바닥 → 중심), 가지 Ø0.96 ×4 (41°, 73°), 끝 둥글게
              (틀 가운데가 빈 창틀형이면 앞뒤 레일마다 트리 1개씩)
@@ -21,7 +22,9 @@ from pipe_rules import pipe, max_degree
 from support_v3 import curved_pipe, mesh_of
 
 ARCH_R, ARCH_GAP, POST_R, TIP_R, TRUNK_R, EMB = 0.41, 1.0, 0.52, 0.15, 0.48, 0.2
-POST_BOT_R, POST_TOP_R = 0.6, 0.35          # 바닥 기둥: 아래 Ø1.2 → 위 Ø0.7 (사용자 지정)
+TAPER = 0.1                                 # ★ 긴 서포트: 위 지름 = 아래 지름 - 0.2 (사용자 규칙)
+POST_BOT_R = 0.6; POST_TOP_R = POST_BOT_R - TAPER   # 아치 기둥: 아래 Ø1.2 → 위 Ø1.0
+CENTER_POSTS = False                        # 가운데 아래 기둥 (사용자: 불필요)
 CENTER_TIP_LEN = 1.0                        # 가운데 기둥 끝 얇은 접점 길이
 UP = np.array([0, 0, 1.0])
 
@@ -79,7 +82,7 @@ def main():
         b, tm = curved_pipe(ctrl, ARCH_R); add(b, tm, '바깥 아치 Ø0.82')
         for deg in (227.4, 244.8, 295.2, 312.6):     # 아치 기둥
             p = P3(Ra, math.radians(deg), y)
-            b, tm = pipe([p[0], y, PT - 0.3], p, POST_BOT_R, flat_start=True, rad_end=POST_TOP_R); add(b, tm, '아치 기둥 Ø1.2→0.7')
+            b, tm = pipe([p[0], y, PT - 0.3], p, POST_BOT_R, flat_start=True, rad_end=POST_TOP_R); add(b, tm, '아치 기둥 Ø1.2→1.0')
     # 접점: 아래쪽 발마다
     n_tip = 0; tip_gaps = []
     for m in prongs:
@@ -100,16 +103,16 @@ def main():
         org = np.array([C[0], ty, C[1]])
         loc, _, _ = frame.ray.intersects_location([org], [[0, 0, -1.0]])
         ib = loc[np.argmin(np.linalg.norm(loc - org, axis=1))]
-        b, tm = pipe(ib - UP * 0.2, [C[0], ty, C[1] - 0.29], TRUNK_R, flat_start=True, flat_end=True); add(b, tm, '안쪽 몸통 Ø0.96')
+        b, tm = pipe(ib - UP * 0.2, [C[0], ty, C[1] - 0.29], TRUNK_R, flat_start=True, flat_end=True, rad_end=TRUNK_R - TAPER); add(b, tm, '안쪽 몸통 Ø0.96→0.76')
         fork = np.array([C[0], ty, C[1] - 0.76])
         for deg in (41.3, 72.9, 107.1, 138.7):
             d = np.array([math.cos(math.radians(deg)), 0, math.sin(math.radians(deg))])
             loc, _, _ = frame.ray.intersects_location([org], [d])
             if not len(loc): continue
             h = loc[np.argmin(np.linalg.norm(loc - org, axis=1))]
-            b, tm = pipe(fork, h + d * 0.1, TRUNK_R); add(b, tm, '안쪽 가지 Ø0.96')
+            b, tm = pipe(fork, h + d * 0.1, TRUNK_R - TAPER, rad_end=TRUNK_R - 2 * TAPER); add(b, tm, '안쪽 가지 Ø0.76→0.56')
     # 가운데 아래 기둥: 안쪽 트리 바로 아래 (판 → 반지 맨 아래), 아래 굵고 위 가늘게 + 끝 얇은 접점
-    for ty in tree_ys:
+    for ty in (tree_ys if CENTER_POSTS else []):
         o = np.array([C[0], ty, PT - 1.0])
         loc, _, _ = model.ray.intersects_location([o], [UP])
         if not len(loc): continue
