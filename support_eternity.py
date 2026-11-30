@@ -6,7 +6,9 @@ support_eternity.py — 가드링/이터니티(알이 한 바퀴) 서포트 (회
   바닥판   : 직사각, 두께 0.3, 아치 맨 아래가 판에 0.15 박힘
   바깥 아치 : 반지와 같은 중심의 원호 Ø0.82 (곡선, 차수3), 반지 아래쪽 약 190°~350°
              (이 반지는 밴드가 넓고 발이 앞뒤 2줄 → 발 줄마다 아치 1개씩, 총 2개)
-  아치 기둥 : Ø1.04 곧게·양끝 평평, 아치 아래 ±47°, ±65° 위치 (판 → 아치)
+  아치 기둥 : 아래 Ø1.2 → 위 Ø0.7 (사용자 지정), 아치 아래 ±47°, ±65° 위치 (판 → 아치)
+  아치 거리 : 아치 표면 ↔ 발 끝 최소 1.0mm (자르기 쉽게, 사용자 지정)
+  가운데   : 안쪽 트리 바로 아래 기둥 Ø1.2→0.7 + 끝 Ø0.3 접점 1.0mm (사용자 지정)
   접점     : 아치 → 아래쪽 발마다 Ø0.3, 끝 둥글게, 발에 0.2 박힘
   안쪽 트리 : 몸통 Ø0.96 (안쪽 바닥 → 중심), 가지 Ø0.96 ×4 (41°, 73°), 끝 둥글게
              (틀 가운데가 빈 창틀형이면 앞뒤 레일마다 트리 1개씩)
@@ -18,7 +20,9 @@ sys.path.insert(0, '/home/user/ring-kit')
 from pipe_rules import pipe, max_degree
 from support_v3 import curved_pipe, mesh_of
 
-ARCH_R, ARCH_GAP, POST_R, TIP_R, TRUNK_R, EMB = 0.41, 0.6, 0.52, 0.15, 0.48, 0.2
+ARCH_R, ARCH_GAP, POST_R, TIP_R, TRUNK_R, EMB = 0.41, 1.0, 0.52, 0.15, 0.48, 0.2
+POST_BOT_R, POST_TOP_R = 0.6, 0.35          # 바닥 기둥: 아래 Ø1.2 → 위 Ø0.7 (사용자 지정)
+CENTER_TIP_LEN = 1.0                        # 가운데 기둥 끝 얇은 접점 길이
 UP = np.array([0, 0, 1.0])
 
 
@@ -67,7 +71,7 @@ def main():
     prongs = [m for m in parts if m is not frame and (m.bounds[1][1] - m.bounds[0][1]) < 2.0]
     rows = sorted(set(round(float(m.vertices.mean(0)[1]), 1) for m in prongs))
     rmax = max(np.hypot(m.vertices[:, 0] - C[0], m.vertices[:, 2] - C[1]).max() for m in prongs)
-    Ra = rmax + ARCH_GAP
+    Ra = rmax + ARCH_GAP + ARCH_R          # 아치 표면 ↔ 발 끝 최소 1.0mm
     PT = C[1] - Ra - ARCH_R + 0.15          # 바닥판 윗면 (아치 맨 아래가 0.15 박힘)
     a0, a1 = math.radians(190), math.radians(350)
     for y in rows:   # 아치 (발 줄마다)
@@ -75,9 +79,9 @@ def main():
         b, tm = curved_pipe(ctrl, ARCH_R); add(b, tm, '바깥 아치 Ø0.82')
         for deg in (227.4, 244.8, 295.2, 312.6):     # 아치 기둥
             p = P3(Ra, math.radians(deg), y)
-            b, tm = pipe([p[0], y, PT - 0.3], p, POST_R, flat_start=True, flat_end=True); add(b, tm, '아치 기둥 Ø1.04')
+            b, tm = pipe([p[0], y, PT - 0.3], p, POST_BOT_R, flat_start=True, rad_end=POST_TOP_R); add(b, tm, '아치 기둥 Ø1.2→0.7')
     # 접점: 아래쪽 발마다
-    n_tip = 0
+    n_tip = 0; tip_gaps = []
     for m in prongs:
         c = m.vertices.mean(0); ang = math.atan2(c[2] - C[1], c[0] - C[0]) % (2 * math.pi)
         if not (a0 + 0.02 < ang < a1 - 0.02): continue
@@ -87,6 +91,7 @@ def main():
         if not len(loc): continue
         h = loc[np.argmin(np.linalg.norm(loc - o, axis=1))]
         b, tm = pipe(o, h + d * EMB, TIP_R); add(b, tm, '발 접점 Ø0.3'); n_tip += 1
+        tip_gaps.append(float(np.linalg.norm(h - o)) - ARCH_R)
     # 안쪽 트리 — 틀 가운데가 비어 있으면(창틀형) 앞뒤 레일마다 1개씩
     ymax = frame.bounds[1][1]
     loc, _, _ = frame.ray.intersects_location([[C[0], 0, C[1]]], [[0, 0, -1.0]])
@@ -103,15 +108,25 @@ def main():
             if not len(loc): continue
             h = loc[np.argmin(np.linalg.norm(loc - org, axis=1))]
             b, tm = pipe(fork, h + d * 0.1, TRUNK_R); add(b, tm, '안쪽 가지 Ø0.96')
+    # 가운데 아래 기둥: 안쪽 트리 바로 아래 (판 → 반지 맨 아래), 아래 굵고 위 가늘게 + 끝 얇은 접점
+    for ty in tree_ys:
+        o = np.array([C[0], ty, PT - 1.0])
+        loc, _, _ = model.ray.intersects_location([o], [UP])
+        if not len(loc): continue
+        h = loc[np.argmin(loc[:, 2])]
+        mid = h - UP * CENTER_TIP_LEN
+        b, tm = pipe([C[0], ty, PT - 0.3], mid, POST_BOT_R, flat_start=True, rad_end=POST_TOP_R); add(b, tm, '가운데 기둥 Ø1.2→0.7')
+        b, tm = pipe(mid, h + UP * EMB, TIP_R); add(b, tm, '가운데 접점 Ø0.3')
     # 바닥판: 아치 기둥·아치 바닥을 덮는 직사각 (여유 0.3)
     xs = [C[0] + Ra * math.cos(math.radians(d)) for d in (227.4, 312.6)]
-    x0, x1 = min(xs) - POST_R - 0.3, max(xs) + POST_R + 0.3
-    y0, y1 = min(rows) - POST_R - 0.3, max(rows) + POST_R + 0.3
+    x0, x1 = min(xs) - POST_BOT_R - 0.3, max(xs) + POST_BOT_R + 0.3
+    y0, y1 = min(rows) - POST_BOT_R - 0.3, max(rows) + POST_BOT_R + 0.3
     bb = r.BoundingBox(r.Point3d(x0, y0, PT - 0.3), r.Point3d(x1, y1, PT))
     add(r.Brep.CreateFromBoundingBox(bb), trimesh.creation.box(bounds=[[x0, y0, PT - 0.3], [x1, y1, PT]]), '바닥판')
     f.Write(a.dst, 7)
     print(f'중심 ({C[0]:.3f},{C[1]:.3f}), 발 {len(prongs)}개 (줄 y={rows}), 발 끝 최대 r {rmax:.2f}, 아치 r {Ra:.2f}')
     print(f'바닥판 {x1-x0:.2f} x {y1-y0:.2f}, 윗면 z {PT:.2f} (반지 최저 {model.bounds[0][2]:.2f})')
+    print(f'아치 표면 ↔ 발 거리: {min(tip_gaps):.2f} ~ {max(tip_gaps):.2f} mm')
     print(Counter(log))
     print('최대 차수별:', dict(Counter(max_degree(o.Geometry) for o in r.File3dm.Read(a.dst).Objects if o.Attributes.LayerIndex == S and isinstance(o.Geometry, r.Brep))))
     sc = trimesh.Scene(); info = []
